@@ -1,0 +1,24 @@
+name = "child-goal"
+main = "src/index.ts"
+compatibility_date = "2024-09-23"
+
+# Rellena database_id e id de KV tras crearlos (ver SETUP_CLOUDFLARE.md).
+[[d1_databases]]
+binding = "DB"
+database_name = "child-goal-db"
+database_id = "5aa194bd-fbe5-4f61-b2c2-33a84f24da8a"
+
+[[kv_namespaces]]
+binding = "EVIDENCE"
+id = "3db16586f58e480f9f1691c719bf1bec"
+
+[vars]
+# "false" = sin restricción horaria (modo pruebas). Pon "true" para reactivarla.
+ENFORCE_TIME_WINDOWS = "true"
+# Zona horaria IANA de la familia: el Worker corre en UTC y la usa para evaluar
+# las ventanas horarias en hora local.
+FAMILY_TZ = "America/Lima"
+# Minutos de espera entre solicitudes de canje de un niño ("0" lo desactiva).
+REDEMPTION_COOLDOWN_MIN = "10"
+
+# JWT_SECRET se inyecta con: wrangler secret put JWT_SECRET

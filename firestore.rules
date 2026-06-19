@@ -1,0 +1,120 @@
+rules_version = '2';
+
+// ============================================================================
+//  Reglas de seguridad de Firestore — child_goal
+// ----------------------------------------------------------------------------
+//  Principio rector: el motor económico (Cloud Functions vía Admin SDK) es la
+//  ÚNICA autoridad sobre los puntos. El Admin SDK ignora estas reglas, así que
+//  todo lo que aquí está `allow write: if false` solo lo puede escribir el
+//  backend. Los clientes NUNCA pueden tocar el ledger ni las billeteras.
+//
+//  La autoridad de rol es el custom claim del token (role, familyId), que solo
+//  se asigna desde el servidor. Un niño no puede auto-promoverse a 'parent'.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Helpers ----------------------------------------------------------
+    function signedIn() {
+      return request.auth != null;
+    }
+    function role() {
+      return request.auth.token.role;
+    }
+    function tokenFamily() {
+      return request.auth.token.familyId;
+    }
+    // El usuario pertenece a esta familia (scoping multi-tenant).
+    function inFamily(familyId) {
+      return signedIn() && tokenFamily() == familyId;
+    }
+    function isParentOrTutor() {
+      return signedIn() && (role() == 'parent' || role() == 'tutor');
+    }
+    function isChild() {
+      return signedIn() && role() == 'child';
+    }
+
+    // ---- Familia ----------------------------------------------------------
+    match /families/{familyId} {
+      allow read: if inFamily(familyId);
+      // Crear/editar la familia lo gestiona el backend (bootstrap + claims).
+      allow write: if false;
+
+      // Membresías: el rol real vive en los claims; estos docs son solo
+      // lectura para la UI. Su escritura (y los claims) la hace el backend.
+      match /members/{uid} {
+        allow read: if inFamily(familyId);
+        // El padre/tutor solo puede tocar el conduct hold; el rol/claims los
+        // gestiona el backend (create/delete cerrados a cliente).
+        allow update: if isParentOrTutor() && inFamily(familyId)
+          && request.resource.data.diff(resource.data)
+               .affectedKeys().hasOnly(['conductHoldUntil']);
+        allow create, delete: if false;
+      }
+
+      // Plantillas de tarea: SOLO padre/tutor las define. Aquí se fija
+      // estimatedMinutes y tier — el niño jamás los edita (anti-inflación).
+      match /taskTemplates/{templateId} {
+        allow read: if inFamily(familyId);
+        allow create, update, delete: if isParentOrTutor() && inFamily(familyId);
+      }
+
+      // Instancias de tarea (el niño marca "hecho"):
+      //  - create: el niño crea su propia instancia en estado pendiente, SIN
+      //    puntos. childUid debe ser él mismo.
+      //  - update: el niño solo edita evidencia mientras sigue pendiente;
+      //    el padre/tutor puede rechazar. La transición a 'approved' está
+      //    RESERVADA al backend (acredita ledger atómicamente) -> denegada aquí.
+      match /taskInstances/{instanceId} {
+        allow read: if inFamily(familyId);
+
+        allow create: if inFamily(familyId)
+          && request.resource.data.status == 'pendingApproval'
+          && (
+            isParentOrTutor()
+            || (isChild() && request.resource.data.childUid == request.auth.uid)
+          );
+
+        allow update: if inFamily(familyId)
+          && resource.data.status == 'pendingApproval'
+          && (
+            // El niño dueño retoca evidencia, sigue pendiente.
+            (isChild()
+              && resource.data.childUid == request.auth.uid
+              && request.resource.data.status == 'pendingApproval')
+            // El padre/tutor puede rechazar (sin puntos de por medio).
+            || (isParentOrTutor()
+              && request.resource.data.status == 'rejected')
+          );
+
+        allow delete: if false;
+      }
+
+      // LEDGER: append-only y SOLO backend. Esta es la joya del modelo.
+      // El saldo se deriva de aquí; nadie en cliente puede escribirlo.
+      match /ledgerEntries/{entryId} {
+        allow read: if inFamily(familyId);
+        allow write: if false;
+      }
+
+      // Billeteras (caché de saldo derivada del ledger): SOLO backend escribe.
+      match /wallets/{childUid} {
+        allow read: if inFamily(familyId);
+        allow write: if false;
+      }
+
+      // Config económica (topes, ventanas): la ajusta padre/tutor.
+      match /config/{configId} {
+        allow read: if inFamily(familyId);
+        allow write: if isParentOrTutor() && inFamily(familyId);
+      }
+    }
+
+    // ---- Deny por defecto -------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1012881665735",
+    "project_id": "child-goal-app",
+    "storage_bucket": "child-goal-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1012881665735:android:989ddb9479480e335e98e2",
+        "android_client_info": {
+          "package_name": "com.example.child_goal"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJ1NBmph5BlTC0jUnxqWXuxNK33xtw0oY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

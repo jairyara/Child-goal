@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Evidencia de tareas (fotos). Solo miembros de la familia (scoping por claim).
+// La cámara in-app + el hash/dedup del backend evitan reúso de imágenes.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /families/{familyId}/evidence/{fileName} {
+      allow read: if request.auth != null
+        && request.auth.token.familyId == familyId;
+
+      allow write: if request.auth != null
+        && request.auth.token.familyId == familyId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Deny por defecto.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
